@@ -1,0 +1,349 @@
+import React, { useState, useEffect } from 'react';
+import { 
+  CheckCircle, 
+  Clock, 
+  FileText, 
+  Printer, 
+  Search, 
+  Edit3, 
+  FileSignature, 
+  Save, 
+  Trash2,
+  Download,
+  ChevronDown,
+  ChevronUp
+} from 'lucide-react';
+
+// --- 配置設定 ---
+
+const TERMS = ['評估一', '評估二', '評估三'];
+const GRADES = ['一年級', '二年級', '三年級', '四年級', '五年級', '六年級'];
+
+const SUBJECTS_CONFIG = [
+  { 
+    name: '中文科', 
+    papers: ['讀本', '寫作', '聆聽', '說話'], 
+    color: 'bg-red-50 border-red-200 text-red-800' 
+  },
+  { 
+    name: '英文科', 
+    papers: ['GE', 'Listening', 'Speaking'], 
+    color: 'bg-blue-50 border-blue-200 text-blue-800' 
+  },
+  { 
+    name: '數學科', 
+    papers: ['紙筆', '實作'], 
+    color: 'bg-green-50 border-green-200 text-green-800' 
+  },
+  { 
+    name: '常識科', 
+    papers: ['紙筆', '戶外', '實驗'], 
+    color: 'bg-yellow-50 border-yellow-200 text-yellow-800' 
+  },
+  { 
+    name: '人文科', 
+    papers: ['紙筆', '戶外'], 
+    color: 'bg-orange-50 border-orange-200 text-orange-800' 
+  },
+  { 
+    name: '科學科', 
+    papers: ['紙筆', '進展性'], 
+    color: 'bg-teal-50 border-teal-200 text-teal-800' 
+  },
+  { 
+    name: '普通話科', 
+    papers: ['紙筆', '說話'], 
+    color: 'bg-purple-50 border-purple-200 text-purple-800' 
+  },
+  { 
+    name: '視藝科', 
+    papers: ['紙筆'], 
+    color: 'bg-pink-50 border-pink-200 text-pink-800' 
+  },
+  { 
+    name: '音樂科', 
+    papers: ['紙筆', '演唱'], 
+    color: 'bg-indigo-50 border-indigo-200 text-indigo-800' 
+  },
+  { 
+    name: '體育科', 
+    papers: ['實務評估'], 
+    color: 'bg-gray-50 border-gray-200 text-gray-800' 
+  },
+];
+
+const STEPS = [
+  { id: 'leader_review', label: '課程主任傳閱', icon: FileText },
+  { id: 'principal_review', label: '校長傳閱', icon: Search },
+  { id: 'revision', label: '修訂', icon: Edit3, isMulti: true }, // Special case
+  { id: 'final_sign', label: '傳簽最後稿', icon: FileSignature },
+  { id: 'print', label: '印刷', icon: Printer },
+  { id: 'check', label: '抽檢', icon: CheckCircle },
+];
+
+export default function AssessmentTracker() {
+  // --- 狀態管理 ---
+  const [currentTerm, setCurrentTerm] = useState('評估二');
+  const [currentGrade, setCurrentGrade] = useState('一年級');
+  const [records, setRecords] = useState({});
+  const [expandedSubjects, setExpandedSubjects] = useState({});
+
+  // 初始化：從 LocalStorage 讀取資料
+  useEffect(() => {
+    const savedData = localStorage.getItem('assessment_records_2025_26');
+    if (savedData) {
+      setRecords(JSON.parse(savedData));
+    }
+  }, []);
+
+  // 當資料變更時，存入 LocalStorage
+  useEffect(() => {
+    localStorage.setItem('assessment_records_2025_26', JSON.stringify(records));
+  }, [records]);
+
+  // --- 邏輯函數 ---
+
+  // 生成唯一的 Key
+  const getRecordKey = (term, grade, subject, paper) => {
+    return `${term}_${grade}_${subject}_${paper}`;
+  };
+
+  // 處理點擊步驟
+  const handleStepClick = (subject, paper, stepId, isMulti) => {
+    const key = getRecordKey(currentTerm, currentGrade, subject, paper);
+    const now = new Date().toLocaleString('zh-HK', { 
+      year: 'numeric', month: '2-digit', day: '2-digit', 
+      hour: '2-digit', minute: '2-digit' 
+    });
+
+    setRecords(prev => {
+      const currentRecord = prev[key] || {};
+      
+      if (isMulti) {
+        // 多次修訂邏輯：加入陣列
+        const history = currentRecord[stepId] || [];
+        return {
+          ...prev,
+          [key]: {
+            ...currentRecord,
+            [stepId]: [...history, now]
+          }
+        };
+      } else {
+        // 單次邏輯：如果有值則清除(反悔)，沒值則寫入
+        if (currentRecord[stepId]) {
+          // 如果想允許重置，可以註解掉下面這行，或者做一個確認視窗
+          if (!window.confirm('確定要清除此步驟的記錄嗎？')) return prev;
+          const newRecord = { ...currentRecord };
+          delete newRecord[stepId];
+          return { ...prev, [key]: newRecord };
+        }
+        
+        return {
+          ...prev,
+          [key]: {
+            ...currentRecord,
+            [stepId]: now
+          }
+        };
+      }
+    });
+  };
+
+  // 重置該試卷的所有進度
+  const handleResetPaper = (subject, paper) => {
+    if (window.confirm(`確定要清空 ${subject}-${paper} 的所有進度嗎？`)) {
+      const key = getRecordKey(currentTerm, currentGrade, subject, paper);
+      setRecords(prev => {
+        const newRecords = { ...prev };
+        delete newRecords[key];
+        return newRecords;
+      });
+    }
+  };
+
+  // 匯出資料 (JSON)
+  const exportData = () => {
+    const dataStr = JSON.stringify(records, null, 2);
+    const blob = new Blob([dataStr], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `評估擬卷記錄_${new Date().toISOString().slice(0,10)}.json`;
+    link.click();
+  };
+
+  // 展開/收合科目卡片
+  const toggleSubjectExpand = (subjectName) => {
+    setExpandedSubjects(prev => ({
+      ...prev,
+      [subjectName]: !prev[subjectName]
+    }));
+  };
+
+  // --- 渲染組件 ---
+
+  return (
+    <div className="min-h-screen bg-gray-100 p-4 md:p-8 font-sans">
+      <div className="max-w-7xl mx-auto space-y-6">
+        
+        {/* 標題與頂部控制 */}
+        <header className="bg-white rounded-xl shadow-sm p-6 flex flex-col md:flex-row justify-between items-center gap-4">
+          <div>
+            <h1 className="text-2xl md:text-3xl font-bold text-gray-800 flex items-center gap-2">
+              <FileText className="w-8 h-8 text-blue-600" />
+              2025-26 評估擬卷記錄
+            </h1>
+            <p className="text-gray-500 mt-1">系統將自動儲存您的操作記錄</p>
+          </div>
+          <button 
+            onClick={exportData}
+            className="flex items-center gap-2 px-4 py-2 bg-gray-100 hover:bg-gray-200 text-gray-700 rounded-lg transition-colors text-sm font-medium"
+          >
+            <Download size={16} />
+            匯出記錄
+          </button>
+        </header>
+
+        {/* 篩選器區域 */}
+        <div className="bg-white rounded-xl shadow-sm p-4 space-y-4">
+          
+          {/* 學期選擇 (Tabs) */}
+          <div className="flex p-1 bg-gray-100 rounded-lg w-full md:w-fit">
+            {TERMS.map(term => (
+              <button
+                key={term}
+                onClick={() => setCurrentTerm(term)}
+                className={`flex-1 md:flex-none px-6 py-2 rounded-md text-sm font-medium transition-all ${
+                  currentTerm === term 
+                    ? 'bg-white text-blue-600 shadow-sm' 
+                    : 'text-gray-500 hover:text-gray-700'
+                }`}
+              >
+                {term}
+              </button>
+            ))}
+          </div>
+
+          {/* 年級選擇 */}
+          <div className="flex flex-wrap gap-2">
+            {GRADES.map(grade => (
+              <button
+                key={grade}
+                onClick={() => setCurrentGrade(grade)}
+                className={`px-4 py-2 rounded-full text-sm font-medium border transition-colors ${
+                  currentGrade === grade
+                    ? 'bg-blue-600 border-blue-600 text-white'
+                    : 'bg-white border-gray-200 text-gray-600 hover:border-blue-300 hover:text-blue-600'
+                }`}
+              >
+                {grade}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {/* 主要內容：科目列表 */}
+        <div className="grid grid-cols-1 gap-6">
+          {SUBJECTS_CONFIG.map((subject) => (
+            <div 
+              key={subject.name} 
+              className={`bg-white rounded-xl shadow-sm border-l-4 overflow-hidden ${subject.color.replace('bg-', 'border-l-')}`}
+            >
+              {/* 科目標題列 */}
+              <div 
+                className={`p-4 flex justify-between items-center cursor-pointer ${subject.color}`}
+                onClick={() => toggleSubjectExpand(subject.name)}
+              >
+                <h2 className="text-lg font-bold">{subject.name}</h2>
+                <div className="flex items-center gap-2">
+                  <span className="text-xs opacity-75 bg-white bg-opacity-30 px-2 py-1 rounded">
+                    {subject.papers.length} 份試卷
+                  </span>
+                  {expandedSubjects[subject.name] ? <ChevronUp size={20}/> : <ChevronDown size={20}/>}
+                </div>
+              </div>
+
+              {/* 試卷列表 */}
+              <div className={`${expandedSubjects[subject.name] === false ? 'hidden' : 'block'} p-4 space-y-4`}>
+                {subject.papers.map((paper) => {
+                  const recordKey = getRecordKey(currentTerm, currentGrade, subject.name, paper);
+                  const paperData = records[recordKey] || {};
+
+                  return (
+                    <div key={paper} className="border border-gray-100 rounded-lg p-4 hover:shadow-md transition-shadow bg-white">
+                      <div className="flex flex-col md:flex-row justify-between md:items-center mb-4 gap-2">
+                        <div className="flex items-center gap-2">
+                          <span className="bg-gray-800 text-white text-xs px-2 py-1 rounded">
+                            {currentGrade}
+                          </span>
+                          <h3 className="font-bold text-gray-800 text-lg">{paper}</h3>
+                        </div>
+                        <button 
+                          onClick={() => handleResetPaper(subject.name, paper)}
+                          className="text-gray-400 hover:text-red-500 text-sm flex items-center gap-1 self-end md:self-auto"
+                          title="清除記錄"
+                        >
+                          <Trash2 size={14} /> 清除
+                        </button>
+                      </div>
+
+                      {/* 步驟按鈕列 */}
+                      <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3">
+                        {STEPS.map((step) => {
+                          const StepIcon = step.icon;
+                          const isDone = paperData[step.id];
+                          const revisionCount = step.isMulti && Array.isArray(paperData[step.id]) 
+                            ? paperData[step.id].length 
+                            : 0;
+                          
+                          // 顯示的時間：如果多次，顯示最後一次
+                          const displayTime = step.isMulti 
+                            ? (revisionCount > 0 ? paperData[step.id][revisionCount-1] : null)
+                            : paperData[step.id];
+
+                          return (
+                            <button
+                              key={step.id}
+                              onClick={() => handleStepClick(subject.name, paper, step.id, step.isMulti)}
+                              className={`
+                                relative flex flex-col items-center justify-center p-3 rounded-lg border-2 transition-all
+                                ${isDone 
+                                  ? 'bg-green-50 border-green-500 text-green-700 shadow-sm' 
+                                  : 'bg-white border-gray-200 text-gray-400 hover:border-blue-300 hover:text-blue-500 hover:bg-blue-50'
+                                }
+                              `}
+                            >
+                              {step.isMulti && revisionCount > 0 && (
+                                <span className="absolute top-1 right-1 bg-blue-600 text-white text-[10px] w-5 h-5 flex items-center justify-center rounded-full font-bold">
+                                  {revisionCount}
+                                </span>
+                              )}
+                              
+                              <StepIcon size={20} className="mb-2" />
+                              <span className="text-sm font-bold">{step.label}</span>
+                              
+                              <div className="h-4 mt-1 flex items-center justify-center w-full">
+                                {displayTime ? (
+                                  <span className="text-[10px] whitespace-nowrap overflow-hidden text-ellipsis px-1">
+                                    {displayTime.split(' ')[0]} <br/> {displayTime.split(' ')[1]}
+                                  </span>
+                                ) : (
+                                  <span className="text-[10px] opacity-0">-</span>
+                                )}
+                              </div>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+}
